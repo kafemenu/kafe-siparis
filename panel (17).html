@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="tr"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kafe Paneli</title><link rel="stylesheet" href="base.css"><link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0e6a5b">
+<style>
+.wrap{max-width:1000px;margin:0 auto;padding:12px}
+.top{display:flex;gap:6px;align-items:center;flex-wrap:wrap;position:sticky;top:0;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--ln);z-index:5}
+.top b{flex:1;min-width:120px}
+.tab{border:1px solid var(--ln);background:var(--card);padding:8px 14px;border-radius:999px}
+.tab.on{background:var(--ac);color:var(--acx);border-color:var(--ac)}
+.tk{background:var(--card);border:1.5px dashed var(--tx);border-radius:4px;padding:10px 12px;margin-bottom:10px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
+.tk h4{margin:0 0 4px;font-size:15px;display:flex;justify-content:space-between;gap:8px}
+.tk ul{margin:6px 0;padding-left:0;list-style:none}.tk li{margin-bottom:4px}
+.tk .btn{font-family:system-ui,sans-serif}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px;margin:12px 0}
+.tile{aspect-ratio:1;border-radius:18px;border:2px solid var(--ln);background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px}
+.tile b{font-size:36px;line-height:1}.tile span{font-size:13px;font-weight:600}.tile em{font-style:normal;font-weight:700;font-size:15px}
+.tile.empty{background:var(--soft);color:var(--mu);border-color:transparent}
+.tile.prep{background:var(--hi);color:var(--hix);border-color:var(--hi)}
+.tile.ready{background:var(--ok);color:#fff;border-color:var(--ok)}
+.tile{position:relative}.bdg{position:absolute;top:6px;right:8px;font-style:normal;font-size:20px}.callbar{background:#c8372d;color:#fff;border-radius:14px;padding:10px 12px;margin:10px 0}.callbar .cl{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;font-weight:700}.callbar .cl+.cl{border-top:1px solid rgba(255,255,255,.35)}.callbar button{background:#fff;color:#c8372d;border:0;border-radius:10px;padding:10px 14px;font-weight:700}
+.tile.bill{background:#2b6cb0;color:#fff;border-color:#2b6cb0}.tile small{font-size:12px;opacity:.9}
+.tile.sel{outline:3px solid var(--tx);outline-offset:3px}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--mu)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:4px;vertical-align:-1px;border:2px solid var(--ln)}
+.mi{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:10px;margin-bottom:8px}
+.pic{width:64px;height:64px;border-radius:12px;object-fit:cover;flex:none;background:var(--soft);display:flex;align-items:center;justify-content:center;font-size:26px}
+.mf{display:flex;gap:6px;flex:1;min-width:220px;flex-wrap:wrap}.sec{margin:14px 0 6px;font-size:15px;color:var(--ac)}.mf input{margin:0;font-size:16px;padding:9px}.mf input[type=number]{width:96px;flex:none}
+.mb{display:flex;flex-wrap:wrap}
+label.btn{cursor:pointer;text-align:center}
+.login{max-width:380px;margin:12vh auto;background:var(--card);border:1px solid var(--ln);border-radius:22px;padding:20px}
+.qrg{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+.qrc{background:#fff;color:#000;border:1px solid var(--ln);border-radius:12px;padding:10px;text-align:center;break-inside:avoid}
+.qrc img{width:100%;max-width:200px}.qrc b{font-size:22px;display:block}
+.qrc small{display:block;color:#555;word-break:break-all;font-size:10px}
+@media print{.top,.noprint,#toast{display:none!important}body{background:#fff}}
+</style></head><body>
+<div class="wrap" id="app"></div><div id="toast"></div>
+<script src="supabase.js"></script>
+<script src="qrcode.js"></script>
+<script src="config.js"></script>
+<script>
+const sb=supabase.createClient(CFG.url,CFG.key);
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ST=['Alındı','Hazırlanıyor','Hazır','Teslim edildi'];
+const NEXT=['Hazırlamaya başla','Hazır'];
+let user=null,cafe=null,calls=[],seenC=null,orders=[],tables=[],menu=[],tab=localStorage.getItem('tab')||'bar',sel=null,seen=null,qrBase=location.origin+location.pathname.replace(/\/[^\/]*$/,''),qrImgs={},loginErr='';
+function toast(m){const t=document.getElementById('toast');t.innerHTML='<div class="toast">'+esc(m)+'</div>';clearTimeout(toast.h);toast.h=setTimeout(()=>t.innerHTML='',3000)}
+function beep(n){try{const c=beep.c||(beep.c=new(window.AudioContext||window.webkitAudioContext)());[0,1].slice(0,n||2).forEach(k=>{const o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=k?1040:880;g.gain.value=.25;o.start(c.currentTime+k*.3);o.stop(c.currentTime+k*.3+.22)})}catch(e){}}
+const it=o=>(o.order_items||[]).map(i=>i.qty+'× '+esc(i.name)).join(', ');
+const pay=o=>o.paid?'✔ Ödendi':'○ Masada ödenecek';
+function ticket(o){
+  return '<div class="tk"><h4><span>Masa '+o.cafe_tables.number+' – '+esc(o.person)+'</span><span>#'+o.id+'</span></h4><ul>'+(o.order_items||[]).map(i=>'<li>'+i.qty+'× '+esc(i.name)+'</li>').join('')+'</ul><div>'+pay(o)+'</div><span class="st s'+Math.min(o.status,2)+'">'+ST[o.status]+'</span><div>'+(!o.paid?'<button class="btn sm alt" data-a="paid" data-v="'+o.id+'">Ödendi</button>':'')+'<button class="btn sm" data-a="adv" data-v="'+o.id+'">'+NEXT[o.status]+'</button></div></div>'}
+function queue(d){const L=orders.filter(o=>o.dest===d&&o.status<2);return '<h2>'+(d==='bar'?'Bar':'Mutfak')+' ('+L.length+')</h2>'+(L.length?'<div class="grid">'+L.map(ticket).join('')+'</div>':'<div class="empty">Bekleyen sipariş yok.</div>')}
+function waiter(){
+  const R=orders.filter(o=>o.status===2),tbs=[...new Set(R.map(o=>o.table_id))];
+  const ready=tbs.length?'<div class="grid">'+tbs.map(tid=>{const L=R.filter(o=>o.table_id===tid);return '<div class="tk"><h4><span>Masa '+L[0].cafe_tables.number+'</span><span>'+L.length+' sipariş hazır</span></h4><ul>'+L.map(o=>'<li><b>'+esc(o.person)+'</b> ('+(o.dest==='bar'?'Bar':'Mutfak')+'): '+it(o)+'<br>'+pay(o)+(!o.paid?' <button class="btn sm alt" data-a="paid" data-v="'+o.id+'">Ödendi</button>':'')+'</li>').join('')+'</ul><button class="btn sm" data-a="serve" data-v="'+tid+'">Hepsini masaya bıraktım</button></div>'}).join('')+'</div>':'<div class="empty">Servise hazır sipariş yok.</div>';
+  const P=orders.filter(o=>o.status<2),D=orders.filter(o=>o.status===3).slice(0,8);
+  const ln=o=>'<div class="tk">Masa '+o.cafe_tables.number+' – '+esc(o.person)+': '+it(o)+' <span class="st s'+Math.min(o.status,2)+'">'+ST[o.status]+'</span> '+pay(o)+(!o.paid?' <button class="btn sm alt" data-a="paid" data-v="'+o.id+'">Ödendi</button>':'')+'</div>';
+  return '<h2>Servise hazır ('+R.length+')</h2>'+ready+'<h3>Hazırlanıyor ('+P.length+')</h3>'+(P.length?P.map(ln).join(''):'<div class="empty">Yok.</div>')+'<h3>Son teslim edilenler</h3>'+(D.length?D.map(ln).join(''):'<div class="empty">Henüz yok.</div>')}
+const _nf={};
+function fmtMoney(n,cur){const w=n%1===0,k=(w?'w':'f')+cur;if(!_nf[k]){const o={style:'currency',currency:cur,currencyDisplay:'narrowSymbol'};if(w)o.minimumFractionDigits=0;_nf[k]=new Intl.NumberFormat(undefined,o)}return _nf[k].format(n)}
+const money=n=>fmtMoney(+n,(cafe&&cafe.currency)||'TRY');
+const CURS=['TRY','EUR','USD','GBP','CHF','AED','SAR','PLN','CZK','HUF','RON','BGN','SEK','NOK','DKK','JPY','CNY','KRW','INR','RUB','UAH','GEL','AZN','KZT','EGP','MAD','ZAR','BRL','MXN','CAD','AUD','NZD'];
+const oTotal=o=>(o.order_items||[]).reduce((a,i)=>a+i.price*i.qty,0);
+function bills(){
+  const by={};
+  orders.forEach(o=>{(by[o.table_id]=by[o.table_id]||{num:o.cafe_tables.number,tid:o.table_id,list:[]}).list.push(o)});
+  return Object.values(by).map(t=>{t.unpaid=t.list.filter(o=>!o.paid);t.due=t.unpaid.reduce((a,o)=>a+oTotal(o),0);t.paidSum=t.list.filter(o=>o.paid).reduce((a,o)=>a+oTotal(o),0);return t}).sort((a,b)=>b.due-a.due||a.num-b.num)
+}
+const hm=d=>{d=new Date(d);const t=d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hour12:false});return d.toDateString()===new Date().toDateString()?t:d.toLocaleDateString([], {day:'numeric',month:'short'})+' '+t};
+const pAt=o=>new Date(o.paid_at||o.created_at).getTime();
+function sessions(src){
+  const out=[],by={};
+  (src||orders).forEach(o=>{(by[o.table_id]=by[o.table_id]||[]).push(o)});
+  Object.values(by).forEach(L=>{
+    L.sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+    let cur=null;
+    L.forEach(o=>{
+      const c=new Date(o.created_at).getTime();
+      if(cur){const allPaid=cur.list.every(x=>x.paid),last=Math.max(...cur.list.map(x=>new Date(x.created_at).getTime())),pe=Math.max(...cur.list.map(pAt));
+        if(c-last>3*3600e3||(allPaid&&cur.list.some(x=>x.paid_at)&&c>pe))cur=null}
+      if(!cur){cur={num:o.cafe_tables.number,list:[]};out.push(cur)}
+      cur.list.push(o)
+    })
+  });
+  return out.map(x=>{
+    x.start=Math.min(...x.list.map(o=>new Date(o.created_at).getTime()));
+    x.end=Math.max(...x.list.map(pAt));
+    x.closed=x.list.every(o=>o.paid);
+    x.total=x.list.reduce((a,o)=>a+oTotal(o),0);
+    x.people=[...new Set(x.list.map(o=>o.person))].map(p=>{const P=x.list.filter(o=>o.person===p);return {name:p,sum:P.reduce((a,o)=>a+oTotal(o),0),paid:P.every(o=>o.paid),at:Math.max(...P.filter(o=>o.paid).map(pAt),0)}});
+    return x
+  })
+}
+function hesap(){
+  const B=bills(),open=B.filter(t=>t.unpaid.length),done=B.filter(t=>!t.unpaid.length);
+  const due=open.reduce((a,t)=>a+t.due,0),got=B.reduce((a,t)=>a+t.paidSum,0);
+  const card=t=>{
+    const people=[...new Set(t.unpaid.map(o=>o.person))];
+    return '<div class="tk"><h4><span>Masa '+t.num+'</span><span>'+money(t.due)+'</span></h4><ul>'+people.map(p=>{
+      const L=t.unpaid.filter(o=>o.person===p),sum=L.reduce((a,o)=>a+oTotal(o),0),going=L.some(o=>o.status<3);
+      return '<li><b>'+esc(p)+'</b> – '+money(sum)+(going?' <span class="st s1">sipariş sürüyor</span>':'')+'<br>'+L.map(it).join(', ')+'<br><button class="btn sm alt" data-a="paidperson" data-v="'+t.tid+'" data-p="'+esc(p)+'">'+esc(p)+' ödedi</button></li>'
+    }).join('')+'</ul>'+(t.paidSum?'<div>Daha önce ödenen: '+money(t.paidSum)+'</div>':'')+'<button class="btn sm" data-a="paidtable" data-v="'+t.tid+'">Masa ödedi ('+money(t.due)+')</button></div>'
+  };
+  const S=sessions().filter(x=>x.closed).sort((a,b)=>b.end-a.end);
+  const got24=orders.filter(o=>o.paid&&pAt(o)>Date.now()-24*3600e3).reduce((a,o)=>a+oTotal(o),0);
+  const dur=m=>m<60?m+' dk':Math.floor(m/60)+' sa '+(m%60)+' dk';
+  const sc=x=>{const m=Math.max(1,Math.round((x.end-x.start)/60000)),paidN=x.people.filter(p=>p.paid).length;
+    return '<div class="tk"><h4><span>Masa '+x.num+'</span><span>'+money(x.total)+' ✔</span></h4>'+
+    '<div>🕒 '+hm(x.start)+' → '+hm(x.end)+' ('+dur(m)+')</div>'+
+    '<div>👥 '+x.people.length+' kişi sipariş verdi · '+paidN+' kişi hesap ödedi</div>'+
+    '<ul>'+x.people.map(p=>'<li><b>'+esc(p.name)+'</b> – '+money(p.sum)+(p.paid&&p.at?' · '+hm(p.at):'')+'</li>').join('')+'</ul></div>'};
+  return '<h2>Açık hesaplar ('+open.length+')</h2><p class="note">Bekleyen toplam: <b>'+money(due)+'</b></p>'+
+    (open.length?'<div class="grid">'+open.map(card).join('')+'</div>':'<div class="empty">Açık hesap yok.</div>')+
+    '<h3>Son 24 saatte tahsil edilen: '+money(got24)+'</h3><p class="note">'+S.length+' hesap kapandı</p>'+
+    (S.length?'<div class="grid">'+S.map(sc).join('')+'</div>':'<div class="empty">Henüz yok.</div>')
+}
+let rep={range:'month',data:null,busy:false,err:''};
+function repRange(k){const n=new Date(),d0=new Date(n.getFullYear(),n.getMonth(),n.getDate());
+  if(k==='today')return [d0,new Date(+d0+864e5)];
+  if(k==='7d')return [new Date(+d0-6*864e5),new Date(+d0+864e5)];
+  if(k==='month')return [new Date(n.getFullYear(),n.getMonth(),1),new Date(n.getFullYear(),n.getMonth()+1,1)];
+  return [new Date(n.getFullYear(),n.getMonth()-1,1),new Date(n.getFullYear(),n.getMonth(),1)]}
+async function loadReport(){
+  const k=rep.range,[a,b]=repRange(k);rep.busy=true;rep.err='';render();
+  let all=[],from=0;
+  for(;;){
+    const {data,error}=await sb.from('orders').select('*, cafe_tables(number), order_items(name,qty,price)').gte('created_at',a.toISOString()).lt('created_at',b.toISOString()).order('id').range(from,from+999);
+    if(error){rep.err='Rapor alınamadı';break}
+    all=all.concat(data);if(data.length<1000||from>20000)break;from+=1000
+  }
+  if(rep.range!==k)return;
+  rep.data=rep.err?null:all;rep.busy=false;render()
+}
+function repStats(){
+  const S=sessions(rep.data),C=S.filter(x=>x.closed);
+  return {S,C,total:rep.data.filter(o=>o.paid).reduce((a,o)=>a+oTotal(o),0),open:rep.data.filter(o=>!o.paid).reduce((a,o)=>a+oTotal(o),0),people:C.reduce((a,x)=>a+x.people.length,0)}
+}
+function raporCsv(){
+  const {C}=repStats(),f=d=>{d=new Date(d);return d.toLocaleDateString('tr-TR')+' '+hm(d)};
+  const rows=[['Tarih','Masa','Baslangic','Bitis','Sure (dk)','Siparis veren kisi','Tutar']].concat(C.sort((a,b)=>a.end-b.end).map(x=>[new Date(x.end).toLocaleDateString('tr-TR'),x.num,hm(x.start),hm(x.end),Math.round((x.end-x.start)/60000),x.people.length,String(x.total).replace('.',',')]));
+  const blob=new Blob(['\ufeff'+rows.map(r=>r.join(';')).join('\r\n')],{type:'text/csv'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='rapor-'+(cafe.slug||'kafe')+'-'+rep.range+'.csv';document.body.appendChild(a);a.click();a.remove()
+}
+function rapor(){
+  const R=[['today','Bugün'],['7d','Son 7 gün'],['month','Bu ay'],['prev','Geçen ay']];
+  const bar='<h2>Rapor</h2><div class="row">'+R.map(r=>'<button class="chip '+(rep.range===r[0]?'on':'')+'" data-a="rrange" data-v="'+r[0]+'">'+r[1]+'</button>').join('')+'</div>';
+  if(rep.busy)return bar+'<div class="empty">Yükleniyor…</div>';
+  if(rep.err)return bar+'<div class="empty">'+rep.err+' <button class="btn sm" data-a="rrange" data-v="'+rep.range+'">Tekrar dene</button></div>';
+  if(!rep.data)return bar+'<div class="empty">Yükleniyor…</div>';
+  const {C,total,open,people}=repStats(),n=C.length;
+  const tile=(l,v)=>'<div class="tk"><small>'+l+'</small><h4><span>'+v+'</span></h4></div>';
+  const day={};C.forEach(x=>{const k=new Date(x.end).toLocaleDateString('en-CA');(day[k]=day[k]||{n:0,sum:0,p:0}).n++;day[k].sum+=x.total;day[k].p+=x.people.length});
+  const days=Object.keys(day).sort(),best=Math.max(1,...days.map(k=>day[k].sum));
+  const itm={};rep.data.forEach(o=>(o.order_items||[]).forEach(i=>{const r=itm[i.name]=itm[i.name]||{q:0,s:0};r.q+=i.qty;r.s+=i.qty*i.price}));
+  const sorted=Object.entries(itm).sort((a,b)=>b[1].q-a[1].q),top=rep.all?sorted:sorted.slice(0,15);rep.names=top.map(r=>r[0]);
+  return bar+'<div class="grid" style="margin-top:12px">'+tile('Tahsil edilen',money(total))+tile('Kapanan hesap',n)+tile('Sipariş veren kişi',people)+tile('Ortalama hesap',n?money(total/n):'–')+tile('Kişi başı ortalama',people?money(total/people):'–')+(open?tile('Ödenmemiş',money(open)):'')+'</div>'+
+    (n?'<p><button class="btn sm" data-a="rcsv">Hesaplar CSV</button> <button class="btn sm alt" data-a="rcsv2">Ürün satışları CSV</button></p>':'')+
+    '<h3>Günlere göre</h3>'+(days.length?'<div class="tk">'+days.map(k=>{const d=day[k],lab=new Date(k+'T12:00:00').toLocaleDateString('tr-TR',{day:'numeric',month:'short',weekday:'short'});
+      return '<div style="margin:6px 0"><div style="display:flex;justify-content:space-between;gap:8px"><span>'+lab+'</span><span>'+money(d.sum)+' · '+d.n+' hesap · '+d.p+' kişi</span></div><div style="height:6px;background:var(--soft);border-radius:3px"><div style="height:6px;width:'+Math.round(d.sum/best*100)+'%;background:var(--ac,#0f6b5a);border-radius:3px"></div></div></div>'}).join('')+'</div>':'<div class="empty">Bu dönemde kapanan hesap yok.</div>')+
+    '<h3>Ürünler (detay için dokun)</h3>'+(top.length?'<div class="tk">'+top.map((r,i)=>'<button class="chip'+(rep.item===r[0]?' on':'')+'" style="display:flex;justify-content:space-between;gap:8px;width:100%;margin:3px 0;border-radius:10px;text-align:left" data-a="ritem" data-v="'+i+'"><span>'+(i+1)+'. '+esc(r[0])+'</span><span>'+r[1].q+' adet · '+money(r[1].s)+'</span></button>').join('')+(sorted.length>15?'<button class="btn sm alt" data-a="rall">'+(rep.all?'İlk 15\'i göster':'Tümünü göster ('+sorted.length+')')+'</button>':'')+'</div>':'<div class="empty">Veri yok.</div>')+
+    (rep.item&&itm[rep.item]?itemDetail(rep.item):'')
+}
+function itemDetail(name){
+  const L=[];rep.data.forEach(o=>(o.order_items||[]).forEach(i=>{if(i.name===name)L.push({o,qty:i.qty,sum:i.qty*i.price,d:new Date(o.created_at)})}));
+  const grp=f=>{const m={};L.forEach(x=>{const k=f(x),r=m[k]=m[k]||{q:0,s:0};r.q+=x.qty;r.s+=x.sum});return m};
+  const p2=n=>String(n).padStart(2,'0');
+  const rows=(m,lab,ord)=>Object.keys(m).sort(ord).map(k=>'<div style="display:flex;justify-content:space-between;gap:8px;margin:3px 0"><span>'+lab(k)+'</span><span>'+m[k].q+' adet · '+money(m[k].s)+'</span></div>').join('');
+  const byDay=grp(x=>x.d.toLocaleDateString('en-CA')),byHr=grp(x=>x.d.getHours()),byTb=grp(x=>x.o.cafe_tables.number);
+  const tot=L.reduce((a,x)=>({q:a.q+x.qty,s:a.s+x.sum}),{q:0,s:0});
+  const lines=L.sort((a,b)=>b.d-a.d).slice(0,40).map(x=>'<div style="margin:3px 0">'+x.d.toLocaleDateString('tr-TR',{day:'numeric',month:'short'})+' '+hm(x.d)+' · Masa '+x.o.cafe_tables.number+' · '+esc(x.o.person)+' · '+x.qty+' adet · '+money(x.sum)+'</div>').join('');
+  return '<h3>'+esc(name)+'</h3><div class="tk"><b>Toplam: '+tot.q+' adet · '+money(tot.s)+'</b></div>'+
+    '<h4>Günlere göre</h4><div class="tk">'+rows(byDay,k=>new Date(k+'T12:00:00').toLocaleDateString('tr-TR',{day:'numeric',month:'short',weekday:'short'}),(a,b)=>a<b?-1:1)+'</div>'+
+    '<h4>Saatlere göre</h4><div class="tk">'+rows(byHr,k=>p2(k)+':00 – '+p2((+k+1)%24)+':00',(a,b)=>a-b)+'</div>'+
+    '<h4>Masalara göre</h4><div class="tk">'+rows(byTb,k=>'Masa '+k,(a,b)=>a-b)+'</div>'+
+    '<h4>Tek tek satışlar'+(L.length>40?' (son 40)':'')+'</h4><div class="tk">'+lines+'</div>'
+}
+function satisCsv(){
+  const rows=[['Tarih','Saat','Masa','Kisi','Urun','Adet','Birim fiyat','Tutar','Odendi']];
+  rep.data.slice().sort((a,b)=>new Date(a.created_at)-new Date(b.created_at)).forEach(o=>{const d=new Date(o.created_at);(o.order_items||[]).forEach(i=>rows.push([d.toLocaleDateString('tr-TR'),hm(d),o.cafe_tables.number,o.person,i.name,i.qty,String(i.price).replace('.',','),String(i.qty*i.price).replace('.',','),o.paid?'Evet':'Hayir']))});
+  const csv=rows.map(r=>r.map(c=>String(c).replace(/;/g,',')).join(';')).join('\r\n');
+  const blob=new Blob(['\ufeff'+csv],{type:'text/csv'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='satislar-'+(cafe.slug||'kafe')+'-'+rep.range+'.csv';document.body.appendChild(a);a.click();a.remove()
+}
+function callsBar(){
+  if(!calls.length)return '';
+  const ago=c=>{const m=Math.max(0,Math.round((Date.now()-new Date(c.created_at))/60000));return m<1?'şimdi':m+' dk önce'};
+  return '<div class="callbar" role="alert">'+calls.map(c=>{
+    const due=orders.filter(o=>o.table_id===c.table_id&&!o.paid).reduce((a,o)=>a+oTotal(o),0);
+    return '<div class="cl"><span>'+(c.kind==='hesap'?'🧾 Masa '+c.cafe_tables.number+' hesap istiyor'+(due?' · '+money(due):''):'🔔 Masa '+c.cafe_tables.number+' garson çağırıyor')+(c.person?' ('+esc(c.person)+')':'')+' <small style="font-weight:400">'+ago(c)+'</small></span><button data-a="calldone" data-v="'+c.id+'">Tamam</button></div>'}).join('')+'</div>'
+}
+function tileState(t){
+  const L=orders.filter(o=>o.table_id===t.id),due=L.filter(o=>!o.paid).reduce((a,o)=>a+oTotal(o),0);
+  const ready=L.some(o=>o.status===2),prep=L.some(o=>o.status<2);
+  const unp=L.some(o=>!o.paid);
+  return {L,ready,prep,due,unp,k:ready?'ready':prep?'prep':unp?'bill':'empty'}
+}
+function detail(tid){
+  const t=tables.find(x=>x.id===tid);if(!t)return '';const s=tileState(t);
+  const L=s.L.filter(o=>!o.paid||o.status<3).sort((a,b)=>a.id-b.id);
+  if(!L.length)return '<div class="tk"><h4><span>Masa '+t.number+'</span><span>Boş</span></h4><p>Açık sipariş ya da hesap yok.</p></div>';
+  const people=[...new Set(L.map(o=>o.person))];
+  return '<div class="tk"><h4><span>Masa '+t.number+'</span><span>'+money(s.due)+'</span></h4><div>🕒 '+hm(Math.min(...L.map(o=>new Date(o.created_at).getTime())))+'\'den beri · '+people.length+' kişi</div><ul>'+people.map(p=>{
+    const P=L.filter(o=>o.person===p),sum=P.filter(o=>!o.paid).reduce((a,o)=>a+oTotal(o),0),np=P.some(o=>!o.paid);
+    return '<li><b>'+esc(p)+'</b> – '+(np?money(sum):'ödendi ✔')+'<br>'+P.map(o=>it(o)+' <span class="st s'+Math.min(o.status,2)+'">'+ST[o.status]+'</span>').join('<br>')+(np?'<br><button class="btn sm alt" data-a="paidperson" data-v="'+t.id+'" data-p="'+esc(p)+'">'+esc(p)+' ödedi</button>':'')+'</li>'
+  }).join('')+'</ul>'+(s.ready?'<button class="btn sm" data-a="serve" data-v="'+t.id+'">Hazırları masaya bıraktım</button>':'')+(s.unp?'<button class="btn sm" data-a="paidtable" data-v="'+t.id+'">Masa ödedi ('+money(s.due)+')</button>':'')+'</div>'
+}
+function masalar(){
+  const LB={ready:'Servise hazır',prep:'Hazırlanıyor',bill:'Dolu · hesap açık',empty:'Boş'};
+  const tiles=tables.map(t=>{const s=tileState(t);return '<button class="tile '+s.k+(sel===t.id?' sel':'')+'" data-a="sel" data-v="'+t.id+'" aria-label="Masa '+t.number+' '+LB[s.k]+'"><b>'+t.number+'</b><span>'+LB[s.k]+'</span>'+(calls.some(c=>c.table_id===t.id)?'<i class="bdg">'+(calls.some(c=>c.table_id===t.id&&c.kind==='hesap')?'🧾':'')+(calls.some(c=>c.table_id===t.id&&c.kind==='garson')?'🔔':'')+'</i>':'')+(s.unp?'<em>'+money(s.due)+'</em>':'')+(s.k!=='empty'?'<small>'+new Set(s.L.filter(o=>!o.paid||o.status<3).map(o=>o.person)).size+' kişi</small>':'')+'</button>'}).join('');
+  return '<h2>Masalar</h2><div class="legend"><span><i style="background:var(--ok);border-color:var(--ok)"></i>Servise hazır</span><span><i style="background:var(--hi);border-color:var(--hi)"></i>Hazırlanıyor</span><span><i style="background:#2b6cb0;border-color:#2b6cb0"></i>Dolu · hesap açık</span><span><i style="background:var(--soft)"></i>Boş</span></div><div class="tiles">'+tiles+'</div>'+(sel?detail(sel):'<p class="note">Detay için bir masaya dokun.</p>')
+}
+async function loadMenu(){
+  const {data,error}=await sb.from('categories').select('*, items(*)').eq('cafe_id',cafe.id).order('sort');
+  if(error){toast('Menü alınamadı');return}menu=data||[]
+}
+function menuView(){
+  return '<h2>Menü</h2><div class="mi">'+(cafe.logo_url?'<img class="pic" style="width:96px;height:64px;object-fit:contain;background:#faf3e2" alt="Logo" src="'+esc(cafe.logo_url)+'">':'<div class="pic" style="width:96px">Logo</div>')+'<div class="mb"><label class="btn sm alt">Logo yükle<input type="file" accept="image/*" data-logo hidden></label>'+(cafe.logo_url?'<button class="btn sm alt" data-a="logorm">Logoyu kaldır</button>':'')+'</div><span class="note" style="margin:0">Müşteri menüsünün üstünde görünür. Şeffaf arka planlı PNG en iyisidir.</span></div><div class="mi"><b>Para birimi</b><select id="cur" data-cur aria-label="Para birimi" style="font:inherit;padding:9px;border-radius:10px;border:2px solid var(--ln);background:var(--bg);color:var(--tx)">'+CURS.map(c=>'<option'+(c===cafe.currency?' selected':'')+'>'+c+'</option>').join('')+'</select><span class="note" style="margin:0">Fiyatlar bu para biriminde gösterilir. Para birimini değiştirmek mevcut fiyatları çevirmez, rakamları sen güncelle.</span></div><p class="note">Fotoğraf eklemek için ürünün yanındaki "Fotoğraf" düğmesine dokun. Telefondan kamerayı seçip ürünü çekebilirsin. Fotoğraf otomatik küçültülür.</p>'+menu.map(k=>{
+    const L=(k.items||[]).slice().sort((a,b)=>a.sort-b.sort||a.name.localeCompare(b.name));
+    return '<h3>'+esc(k.name)+' <small>('+(k.dest==='bar'?'Bar':'Mutfak')+')</small></h3>'+(()=>{let prev;return L.map(i=>{const h=(i.section&&i.section!==prev)?'<h4 class="sec">'+esc(i.section)+'</h4>':'';prev=i.section;return h+
+      '<div class="mi" data-item="'+i.id+'">'+(i.image_url?'<img class="pic" src="'+esc(i.image_url)+'" alt="">':'<div class="pic">📷</div>')+
+      '<div class="mf"><input type="text" data-f="name" value="'+esc(i.name)+'" aria-label="Ürün adı"><input type="number" inputmode="decimal" step="0.5" min="0" data-f="price" value="'+i.price+'" aria-label="Fiyat"><span class="note" style="margin:0;align-self:center">'+esc(cafe.currency)+'</span><input type="text" data-f="section" value="'+esc(i.section||'')+'" placeholder="Bölüm (ör. Viski)" aria-label="Bölüm"></div>'+
+      '<div class="mb"><button class="btn sm" data-a="isave" data-v="'+i.id+'">Kaydet</button><label class="btn sm alt">Fotoğraf<input type="file" accept="image/*" data-up="'+i.id+'" hidden></label>'+
+      (i.image_url?'<button class="btn sm alt" data-a="irm" data-v="'+i.id+'">Fotoğrafı kaldır</button>':'')+
+      '<button class="btn sm alt" data-a="itog" data-v="'+i.id+'">'+(i.active?'Menüden gizle':'Menüde göster')+'</button></div>'+(i.active?'':'<span class="st">'+(+i.price===0?'Fiyat girilmedi (gizli)':'Gizli')+'</span>')+'</div>'}).join('')})()+
+      '<div class="mi" data-cat="'+k.id+'"><div class="mf"><input type="text" data-f="name" placeholder="Yeni ürün adı"><input type="number" inputmode="decimal" step="0.5" min="0" data-f="price" placeholder="Fiyat"><input type="text" data-f="section" placeholder="Bölüm (isteğe bağlı)" aria-label="Bölüm"></div><div class="mb"><button class="btn sm" data-a="iadd" data-v="'+k.id+'">Ürün ekle</button></div></div>'
+  }).join('')
+}
+async function shrink(file){
+  const bmp=await createImageBitmap(file),sc=Math.min(1,720/Math.max(bmp.width,bmp.height));
+  const c=document.createElement('canvas');c.width=Math.round(bmp.width*sc);c.height=Math.round(bmp.height*sc);
+  c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+  return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('Görsel işlenemedi')),'image/jpeg',.82))
+}
+function qr(){
+  return '<h2>Masa QR kodları</h2><div class="noprint"><p>Site adresin (alan adın ya da vercel adresin):</p><input type="text" id="qb" value="'+esc(qrBase)+'"><button class="btn sm" data-a="qrb">Güncelle</button><button class="btn sm alt" onclick="window.print()">Yazdır</button></div><div class="qrg">'+tables.map(t=>'<div class="qrc"><b>Masa '+t.number+'</b>'+(qrImgs[t.id]?'<img alt="QR Masa '+t.number+'" src="'+qrImgs[t.id]+'">':'')+'</div>').join('')+'</div>'}
+function makeQr(){qrImgs={};for(const t of tables){const q=qrcode(0,'M');q.addData(qrBase+'/?t='+t.token);q.make();qrImgs[t.id]=q.createDataURL(8,4)}render()}
+function view(){
+  if(!user)return '<form class="login" id="lf"><h2>Kafe paneli</h2><input type="email" id="em" placeholder="E-posta" autocomplete="username"><input type="password" id="pw" placeholder="Şifre" autocomplete="current-password"><button class="btn" type="submit">Giriş yap</button>'+(loginErr?'<p style="color:#c0392b">'+esc(loginErr)+'</p>':'')+'</form>';
+  if(!cafe)return '<div class="login"><h2>Yetki yok</h2><p>Bu hesap hiçbir kafeye bağlı değil.</p><button class="btn alt" data-a="out">Çıkış</button></div>';
+  const nh=bills().filter(t=>t.unpaid.length).length,nb=orders.filter(o=>o.dest==='bar'&&o.status<2).length,nm=orders.filter(o=>o.dest==='mutfak'&&o.status<2).length,nr=orders.filter(o=>o.status===2).length;
+  const T=(k,l)=>'<button class="tab '+(tab===k?'on':'')+'" data-a="tab" data-v="'+k+'">'+l+'</button>';
+  return '<div class="top"><b>'+esc(cafe.name)+'</b>'+T('masalar','Masalar')+T('bar','Bar'+(nb?' ('+nb+')':''))+T('mutfak','Mutfak'+(nm?' ('+nm+')':''))+T('garson','Garson'+((nr+calls.length)?' ('+(nr+calls.length)+')':''))+T('hesap','Hesap'+(nh?' ('+nh+')':''))+T('menu','Menü')+T('rapor','Rapor')+T('qr','QR')+'<button class="tab" data-a="out">Çıkış</button></div>'+
+    (tab==='menu'?'':callsBar())+(tab==='masalar'?masalar():tab==='garson'?waiter():tab==='hesap'?hesap():tab==='rapor'?rapor():tab==='menu'?menuView():tab==='qr'?qr():queue(tab))+'<p class="note" style="text-align:center;margin-top:24px">Sürüm 18</p>';
+}
+function render(){const a=document.activeElement;if(a&&(a.id==='qb'||a.id==='em'||a.id==='pw'))return;document.getElementById('app').innerHTML=view()}
+async function fetchOrders(){
+  if(!cafe)return;
+  const {data,error}=await sb.from('orders').select('*, cafe_tables(number), order_items(name,qty,price)').gte('created_at',new Date(Date.now()-24*3600e3).toISOString()).order('id',{ascending:false});
+  if(error){toast('Siparişler alınamadı');return}
+  const fresh=data.filter(o=>o.status===0).map(o=>o.id);
+  if(seen&&fresh.some(id=>!seen.has(id)))beep();
+  seen=new Set(data.map(o=>o.id));orders=data;
+  const cr=await sb.from('calls').select('*, cafe_tables(number)').eq('done',false).order('id');
+  if(!cr.error){const nc=cr.data.filter(c=>seenC&&!seenC.has(c.id));if(nc.length)beep(2);seenC=new Set(cr.data.map(c=>c.id));calls=cr.data}
+if(tab!=='menu')render();
+}
+let rt;
+async function start(){
+  const {data:{session}}=await sb.auth.getSession();user=session?session.user:null;
+  if(user){
+    const {data}=await sb.from('cafe_staff').select('cafes(id,slug,name,currency)').limit(1);
+    cafe=data&&data[0]?data[0].cafes:null;
+    if(cafe){
+      const r=await sb.from('cafe_tables').select('*').eq('cafe_id',cafe.id).order('number');tables=r.data||[];
+      {const lr=await sb.from('cafes').select('logo_url').eq('id',cafe.id).maybeSingle();cafe.logo_url=(lr.data&&lr.data.logo_url)||null}
+      await loadMenu();if(tab==='qr')makeQr();await fetchOrders();if(tab==='rapor')loadReport();
+      sb.channel('o').on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>{clearTimeout(rt);rt=setTimeout(fetchOrders,400)})
+        .on('postgres_changes',{event:'INSERT',schema:'public',table:'order_items'},()=>{clearTimeout(rt);rt=setTimeout(fetchOrders,600)}).subscribe();
+      sb.channel('c').on('postgres_changes',{event:'*',schema:'public',table:'calls'},()=>{clearTimeout(rt);rt=setTimeout(fetchOrders,300)}).subscribe();
+      setInterval(()=>{if(!document.hidden)fetchOrders()},10000);
+    }
+  }
+  render();
+}
+document.addEventListener('submit',async e=>{
+  if(e.target.id!=='lf')return;e.preventDefault();
+  const {error}=await sb.auth.signInWithPassword({email:document.getElementById('em').value.trim(),password:document.getElementById('pw').value});
+  if(error){loginErr='E-posta ya da şifre hatalı.';render();return}
+  beep(1);location.reload();
+});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,v=b.dataset.v,pn=b.dataset.p;
+  if(a==='sel'){sel=sel===v?null:v}
+  else if(a==='tab'){tab=v;localStorage.setItem('tab',v);if(v==='rapor'&&!rep.data&&!rep.busy)loadReport();if(v==='qr'&&!Object.keys(qrImgs).length)makeQr()}
+  else if(a==='rrange'){rep.range=v;rep.data=null;rep.item=null;loadReport();return}
+  else if(a==='calldone'){const {error}=await sb.from('calls').update({done:true,done_at:new Date().toISOString()}).eq('id',v);if(error)toast('Güncellenemedi');calls=calls.filter(c=>String(c.id)!==String(v));await fetchOrders();return}
+  else if(a==='rcsv'){raporCsv();return}
+  else if(a==='rcsv2'){satisCsv();return}
+  else if(a==='ritem'){rep.item=rep.names[+v]}
+  else if(a==='rall'){rep.all=!rep.all}
+  else if(a==='out'){await sb.auth.signOut();location.reload();return}
+  else if(a==='adv'){const o=orders.find(x=>x.id==v);if(o){const {error}=await sb.from('orders').update({status:o.status+1}).eq('id',o.id);if(error)toast('Güncellenemedi');await fetchOrders()}}
+  else if(a==='paid'){const {error}=await sb.from('orders').update({paid:true}).eq('id',v);if(error)toast('Güncellenemedi');await fetchOrders()}
+  else if(a==='paidtable'){const {error}=await sb.from('orders').update({paid:true}).eq('table_id',v).eq('paid',false);if(!error)await sb.from('calls').update({done:true,done_at:new Date().toISOString()}).eq('table_id',v).eq('kind','hesap').eq('done',false);if(error)toast('Güncellenemedi');await fetchOrders()}
+  else if(a==='paidperson'){const {error}=await sb.from('orders').update({paid:true}).eq('table_id',v).eq('person',pn).eq('paid',false);if(error)toast('Güncellenemedi');await fetchOrders()}
+  else if(a==='logorm'){await sb.storage.from('menu').remove([cafe.id+'/logo.png']);const {error}=await sb.from('cafes').update({logo_url:null}).eq('id',cafe.id);if(error)toast('Kaldırılamadı');else cafe.logo_url=null}
+  else if(a==='isave'){const row=b.closest('[data-item]'),name=row.querySelector('[data-f=name]').value.trim(),price=parseFloat(String(row.querySelector('[data-f=price]').value).replace(',','.'));
+    if(!name||!(price>=0)){toast('Ad ve fiyatı doğru yaz');return}
+    const section=row.querySelector('[data-f=section]').value.trim()||null,old=menu.flatMap(k=>k.items||[]).find(x=>x.id===v),upd={name,price,section};
+    const reveal=old&&+old.price===0&&!old.active&&price>0;if(reveal)upd.active=true;
+    const {error}=await sb.from('items').update(upd).eq('id',v);toast(error?'Kaydedilemedi':(reveal?'Kaydedildi, ürün menüde görünüyor':'Kaydedildi'));await loadMenu()}
+  else if(a==='itog'){const it0=menu.flatMap(k=>k.items||[]).find(x=>x.id===v);const {error}=await sb.from('items').update({active:!it0.active}).eq('id',v);if(error)toast('Güncellenemedi');await loadMenu()}
+  else if(a==='irm'){await sb.storage.from('menu').remove([cafe.id+'/'+v+'.jpg']);const {error}=await sb.from('items').update({image_url:null}).eq('id',v);if(error)toast('Güncellenemedi');await loadMenu()}
+  else if(a==='iadd'){const row=b.closest('[data-cat]'),name=row.querySelector('[data-f=name]').value.trim(),price=parseFloat(String(row.querySelector('[data-f=price]').value).replace(',','.'));
+    if(!name||!(price>=0)){toast('Ad ve fiyatı yaz');return}
+    const k=menu.find(x=>x.id===v),sort=Math.max(0,...(k.items||[]).map(i=>i.sort))+1;
+    const section=row.querySelector('[data-f=section]').value.trim()||null;const {error}=await sb.from('items').insert({cafe_id:cafe.id,category_id:v,name,price,sort,section});toast(error?'Eklenemedi':'Ürün eklendi');await loadMenu()}
+  else if(a==='serve'){const {error}=await sb.from('orders').update({status:3}).eq('table_id',v).eq('status',2);if(error)toast('Güncellenemedi');await fetchOrders()}
+  else if(a==='qrb'){qrBase=document.getElementById('qb').value.trim().replace(/\/+$/,'');document.activeElement.blur();makeQr();return}
+  render();
+});
+async function shrinkPng(file){
+  const bmp=await createImageBitmap(file),sc=Math.min(1,640/Math.max(bmp.width,bmp.height));
+  const c=document.createElement('canvas');c.width=Math.round(bmp.width*sc);c.height=Math.round(bmp.height*sc);
+  c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+  return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('Görsel işlenemedi')),'image/png'))
+}
+document.addEventListener('change',async e=>{
+  const lg=e.target;
+  if(lg.dataset&&lg.dataset.logo!==undefined&&lg.files[0]){
+    toast('Logo yükleniyor…');
+    try{
+      const blob=await shrinkPng(lg.files[0]),path=cafe.id+'/logo.png';
+      const up=await sb.storage.from('menu').upload(path,blob,{upsert:true,contentType:'image/png'});if(up.error)throw up.error;
+      const url=sb.storage.from('menu').getPublicUrl(path).data.publicUrl+'?v='+Date.now();
+      const r=await sb.from('cafes').update({logo_url:url}).eq('id',cafe.id);if(r.error)throw r.error;
+      cafe.logo_url=url;toast('Logo eklendi');render();
+    }catch(err){toast('Logo yüklenemedi: '+(err.message||err))}
+  }
+});
+document.addEventListener('change',async e=>{
+  const sel0=e.target;
+  if(sel0.dataset&&sel0.dataset.cur!==undefined){
+    const {error}=await sb.from('cafes').update({currency:sel0.value}).eq('id',cafe.id);
+    if(error){toast('Para birimi değiştirilemedi (sadece sahip değiştirebilir)');render();return}
+    cafe.currency=sel0.value;toast('Para birimi: '+sel0.value);render();return
+  }
+});
+document.addEventListener('change',async e=>{
+  const el=e.target,id=el.dataset&&el.dataset.up;if(!id||!el.files[0])return;
+  toast('Fotoğraf yükleniyor…');
+  try{
+    const blob=await shrink(el.files[0]),path=cafe.id+'/'+id+'.jpg';
+    const up=await sb.storage.from('menu').upload(path,blob,{upsert:true,contentType:'image/jpeg'});if(up.error)throw up.error;
+    const url=sb.storage.from('menu').getPublicUrl(path).data.publicUrl+'?v='+Date.now();
+    const r=await sb.from('items').update({image_url:url}).eq('id',id);if(r.error)throw r.error;
+    toast('Fotoğraf eklendi');await loadMenu();render();
+  }catch(err){toast('Yüklenemedi: '+(err.message||err))}
+});
+start();
+</script></body></html>
